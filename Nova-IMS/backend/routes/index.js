@@ -164,6 +164,7 @@ router.get('/incidents/:id', incCtrl.getOne);
 router.post('/incidents/:id/send-email', perm.notify('Incidentes'), incCtrl.sendEmail);
 router.post('/incidents', perm.create('Incidentes'), validateBody(schemas.incident), incCtrl.create);
 router.put('/incidents/:id', perm.edit('Incidentes'), validateBody(schemas.incident), incCtrl.update);
+router.post('/incidents/:id/reopen', perm.edit('Incidentes'), incCtrl.reopen);
 
 router.get('/people', peopleCtrl.list);
 router.post('/people', perm.create('Administración'), validateBody(schemas.person), peopleCtrl.create);

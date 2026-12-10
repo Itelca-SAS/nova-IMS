@@ -272,6 +272,10 @@ export class IncidentListComponent implements OnInit, AfterViewInit, OnDestroy {
   leaveExitConfirmStep = signal(false);
   leaveConfirmChanges = signal<LeaveConfirmChangeItem[]>([]);
   updateConfirmOpen = signal(false);
+  reopenDialogOpen = signal(false);
+  reopenReason = signal('');
+  reopenStatus = signal('');
+  reopenInFlight = signal(false);
   private pendingLeaveAction: (() => void) | null = null;
   private leaveAfterSave = false;
   commentsHistory = signal<IncidentNoteEntry[]>([]);
@@ -3999,6 +4003,74 @@ export class IncidentListComponent implements OnInit, AfterViewInit, OnDestroy {
   cancelUpdateConfirm(): void {
     this.updateConfirmOpen.set(false);
     this.cdr.markForCheck();
+  }
+
+  canReopenIncident(): boolean {
+    const incident = this.activeIncident();
+    if (this.activeTabId() === 'new' || !incident) return false;
+    if (catalogStatusToUiStatus(String(incident.status ?? '').trim()) !== 'Cerrado') return false;
+    return this.permissionService.canModuleAction('Administración', 'edit');
+  }
+
+  reopenStatusOptions(): string[] {
+    return this.incidentStatuses()
+      .map((s) => s.name)
+      .filter((name) => {
+        const ui = catalogStatusToUiStatus(name);
+        return ui !== 'Cerrado' && ui !== 'Cancelado' && !this.ponalBlockedByEvent(name);
+      });
+  }
+
+  openReopenDialog(): void {
+    if (!this.canReopenIncident()) return;
+    this.reopenReason.set('');
+    this.reopenStatus.set('');
+    this.reopenDialogOpen.set(true);
+    this.cdr.markForCheck();
+  }
+
+  cancelReopen(): void {
+    if (this.reopenInFlight()) return;
+    this.reopenDialogOpen.set(false);
+    this.cdr.markForCheck();
+  }
+
+  confirmReopen(): void {
+    const incident = this.activeIncident();
+    const reason = this.reopenReason().trim();
+    const status = this.reopenStatus();
+    if (!incident || !reason || !status || this.reopenInFlight()) return;
+    const incidentId = incident.id;
+    this.reopenInFlight.set(true);
+    this.incidentService.reopenIncident(incidentId, status, reason).subscribe({
+      next: (saved) => {
+        this.reopenInFlight.set(false);
+        this.reopenDialogOpen.set(false);
+        const agency = this.authService.currentUser()?.agency ?? 'CSJ';
+        this.openIncidentTabs.update((tabs) => tabs.map((t) => (t.id === incidentId ? saved : t)));
+        this.setupStatusDropdownForEdit(agency, saved.status);
+        this.populateFormWithState(saved);
+        this.clearAgregarComentario();
+        this.refreshIncidentFromServer(incidentId);
+        this.refreshWorkflowGestion(incidentId);
+        this.configService.getAuditLogs().catch(() => void 0);
+        const savedUiStatus = catalogStatusToUiStatus(String(saved.status ?? '').trim());
+        if (shouldNavigateToMedidasTab(savedUiStatus)) this.applyDetailTab('medidas');
+        this.notificationService.addNotification(
+          'Incidente reabierto',
+          `Se reabrió #${incidentId} en «${savedUiStatus}».`,
+          incidentId,
+        );
+        this.cdr.markForCheck();
+      },
+      error: (err) => {
+        this.reopenInFlight.set(false);
+        const msg =
+          err?.error?.error?.message || err?.error?.message || 'No se pudo reabrir el incidente.';
+        this.notificationService.addNotification('Error al reabrir', msg, incidentId);
+        this.cdr.markForCheck();
+      },
+    });
   }
 
   confirmUpdateIncident(): void {

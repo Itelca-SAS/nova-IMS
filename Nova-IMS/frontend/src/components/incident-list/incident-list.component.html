@@ -1564,6 +1564,17 @@
                 Crear Incidente
               </button>
             } @else {
+              @if (canReopenIncident()) {
+                <button
+                  type="button"
+                  (click)="openReopenDialog()"
+                  title="Reabrir el incidente cerrado indicando el motivo"
+                  class="flex items-center gap-2 bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-4 rounded transition-colors"
+                >
+                  <span class="material-icons text-[20px] leading-none" aria-hidden="true">lock_open</span>
+                  Reabrir incidente
+                </button>
+              }
               <button
                 type="submit"
                 [disabled]="!canEdit() || !hasPendingIncidentChanges()"
@@ -1950,6 +1961,71 @@
           class="px-4 py-2 rounded-lg text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white transition-colors"
         >
           Actualizar incidente
+        </button>
+      </div>
+    </div>
+  </dialog>
+}
+
+@if (reopenDialogOpen()) {
+  <dialog
+    open
+    class="ims-leave-dialog fixed inset-0 z-[100] flex items-center justify-center"
+    aria-labelledby="reopen-title"
+  >
+    <div class="absolute inset-0 bg-black/60" aria-hidden="true"></div>
+    <div class="relative z-10 w-full max-w-md rounded-xl bg-gray-800 shadow-2xl p-5 animate-fadeInUp">
+      <h2 id="reopen-title" class="text-base font-semibold text-white mb-2">
+        Reabrir incidente
+        <span class="text-indigo-300 font-medium">{{ activeTabId() }}</span>
+      </h2>
+      <p class="text-sm text-gray-300 leading-relaxed mb-3">
+        Elija el estado con el que se reabre el incidente. Después podrá actualizarse normalmente.
+      </p>
+      <label for="reopen-status" class="block text-sm font-medium text-gray-300 mb-1">
+        Estado <span class="text-red-400">*</span>
+      </label>
+      <select
+        id="reopen-status"
+        [value]="reopenStatus()"
+        (change)="reopenStatus.set($any($event.target).value)"
+        [disabled]="reopenInFlight()"
+        class="w-full rounded-lg bg-gray-900 border border-gray-600 text-white text-sm p-2 mb-3 focus:outline-none focus:ring-2 focus:ring-amber-500"
+      >
+        <option value="" disabled>Seleccione el estado</option>
+        @for (name of reopenStatusOptions(); track name) {
+          <option [value]="name">{{ statusLabel(name) }}</option>
+        }
+      </select>
+      <label for="reopen-reason" class="block text-sm font-medium text-gray-300 mb-1">
+        Motivo de la reapertura <span class="text-red-400">*</span>
+      </label>
+      <textarea
+        id="reopen-reason"
+        rows="4"
+        maxlength="1000"
+        [value]="reopenReason()"
+        (input)="reopenReason.set($any($event.target).value)"
+        [disabled]="reopenInFlight()"
+        placeholder="Explique por qué se reabre el incidente"
+        class="w-full rounded-lg bg-gray-900 border border-gray-600 text-white text-sm p-2 focus:outline-none focus:ring-2 focus:ring-amber-500"
+      ></textarea>
+      <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 mt-4">
+        <button
+          type="button"
+          (click)="cancelReopen()"
+          [disabled]="reopenInFlight()"
+          class="px-4 py-2 rounded-lg text-sm font-medium text-gray-300 hover:bg-gray-700 transition-colors disabled:opacity-50"
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          (click)="confirmReopen()"
+          [disabled]="!reopenStatus() || !reopenReason().trim() || reopenInFlight()"
+          class="px-4 py-2 rounded-lg text-sm font-medium bg-amber-600 hover:bg-amber-700 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {{ reopenInFlight() ? 'Reabriendo…' : 'Reabrir incidente' }}
         </button>
       </div>
     </div>

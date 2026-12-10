@@ -1,6 +1,6 @@
 import { Injectable, signal, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, tap } from 'rxjs';
 import { DashboardResponseMetrics, Incident, InvolvedVehicle } from '../models/incident.model';
 import { isValidCoordComponent } from '../utils/ims-geo.constants';
 import { SocketService } from './socket.service';
@@ -170,6 +170,18 @@ export class IncidentService {
         onError?.();
       },
     });
+  }
+
+  reopenIncident(id: string, status: string, reason: string): Observable<Incident> {
+    return this.http
+      .post<Incident>(`${this.apiUrl}/${encodeURIComponent(id)}/reopen`, { status, reason })
+      .pipe(
+        tap((saved) =>
+          this.incidents.update((list) =>
+            list.map((i) => (i.id === saved.id ? { ...i, ...saved } : i)),
+          ),
+        ),
+      );
   }
 
   lookupVehicleByPlate(plate: string) {

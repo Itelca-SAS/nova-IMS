@@ -27,6 +27,7 @@ const {
 } = require('./riesgoNivel');
 const HttpError = require('../../utils/HttpError');
 const { logId } = require('../../utils/ids');
+const giRoles = require('./roles');
 
 const STATUS_REITERACIONES = 'Reiteraciones';
 const STATUS_MEDIDAS_ASIGNADAS = 'En gestión Ponal';
@@ -1214,6 +1215,67 @@ async function createIncident(body, user) {
   }
 }
 
+async function findReopenTargetStatus(conn, statusName, agency) {
+  const [[target]] = await conn.query(
+    `SELECT ID_estado AS id, Nombre_estado AS name FROM estadosincidentes
+     WHERE Nombre_estado = ? AND UPPER(ID_Agencia) = UPPER(?) LIMIT 1`,
+    [mapStatusToGi(statusName), agency],
+  );
+  if (!target?.id || isFinalState(mapStatusFromGi(target.name))) {
+    throw new HttpError(400, 'Seleccione un estado válido para reabrir el incidente.');
+  }
+  return target;
+}
+
+async function reopenIncident(visibleId, reason, statusName, user) {
+  const agencyCode = requireUserAgency(user);
+  const isAdmin = await giRoles.checkRolePermission(user?.role_id, agencyCode, 'Administración', 'edit');
+  if (!isAdmin) {
+    throw new HttpError(403, 'Solo un administrador puede reabrir un incidente cerrado.');
+  }
+  const motivo = plainCommentText(reason);
+  if (!motivo) throw new HttpError(400, 'Escriba el motivo de la reapertura.');
+  const requestedStatus = String(statusName ?? '').trim();
+  if (!requestedStatus) throw new HttpError(400, 'Seleccione el estado con el que se reabre el incidente.');
+  const internalId = await getInternalId(visibleId, agencyCode);
+  if (!internalId) return null;
+  const userCtx = await resolveUserContext(user?.sub, agencyCode);
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[row]] = await conn.query(
+      `SELECT i.ID_estado, i.IDAgencias, es.Nombre_estado
+       FROM incidentes i JOIN estadosincidentes es ON es.ID_estado = i.ID_estado
+       WHERE i.ID_incidente = ? FOR UPDATE`,
+      [internalId],
+    );
+    if (mapStatusFromGi(row?.Nombre_estado) !== STATUS_CERRADO) {
+      throw new HttpError(409, 'Solo se pueden reabrir incidentes en estado «Cerrado».');
+    }
+    const target = await findReopenTargetStatus(conn, requestedStatus, row.IDAgencias);
+    const targetName = mapStatusFromGi(target.name);
+    await conn.query(`UPDATE incidentes SET ID_estado = ?, Fecha_cierre = NULL WHERE ID_incidente = ?`, [
+      target.id,
+      internalId,
+    ]);
+    await insertEstadoHistorial(conn, internalId, row.ID_estado, target.id, userCtx, row.IDAgencias);
+    await insertComment(
+      conn,
+      internalId,
+      `Reapertura del incidente (${STATUS_CERRADO} → ${targetName}): ${motivo}`,
+      userCtx,
+    );
+    await conn.commit();
+    return { from: STATUS_CERRADO, to: targetName };
+  } catch (e) {
+    await conn.rollback();
+    throw e;
+  } finally {
+    conn.release();
+  }
+}
+
 function assertIncidentStatusChange(currentStatus, newStatus, agencyCode) {
   if (!newStatus || newStatus === currentStatus) return;
   if (isFinalState(currentStatus)) {
@@ -1612,6 +1674,7 @@ module.exports = {
   getIncident,
   createIncident,
   updateIncident,
+  reopenIncident,
   deleteIncident,
   writeAudit,
   getEditVersion,

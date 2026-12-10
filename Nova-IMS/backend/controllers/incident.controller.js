@@ -489,6 +489,39 @@ const update = asyncHandler(async (req, res) => {
   res.json(after);
 });
 
+const reopen = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const agencyCode = requireSessionAgency(req);
+  const result = await giIncidents.reopenIncident(id, req.body?.reason, req.body?.status, req.user);
+  if (!result) throw new HttpError(404, 'Incidente no encontrado');
+
+  const actorName = sessionDisplayName(req.user, 'Sistema');
+  const changes = `Estado: ${result.from} → ${result.to}`;
+  await giIncidents.writeAudit(pool, {
+    incidentId: id,
+    user: req.user,
+    action: `Cambio de estado → ${result.to}`,
+    changes,
+    details: [{ field: 'Estado', old: result.from, new: result.to }],
+    actorDisplayName: actorName,
+  });
+  await recordAudit({
+    req,
+    user: req.user,
+    categoria: 'incidente',
+    modulo: 'Incidentes',
+    tablaAfectada: 'incidentes',
+    accion: `Reapertura (Incidente ${id})`,
+    resultado: 'exitoso',
+    detalle: changes,
+  });
+
+  const after = mapIncidentRow(await giIncidents.getIncident(id, agencyCode));
+  after.operator = actorName;
+  socket.emitToAgency(agencyCode, 'incident:updated', after);
+  res.json(after);
+});
+
 const lookupVehicleByPlate = asyncHandler(async (req, res) => {
   const normalized = giVehicles.normalizePlate(req.params.plate);
   if (!normalized || normalized.length < 5) {
@@ -589,6 +622,7 @@ module.exports = {
   getOne,
   create,
   update,
+  reopen,
   lookupVehicleByPlate,
   remove,
   sendEmail,
